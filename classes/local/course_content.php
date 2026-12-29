@@ -446,10 +446,14 @@ class course_content {
      * @return int identifier of the section
      */
     public function create_section(string $name, string $summary): int {
+        global $CFG;
         require_capability('moodle/course:update', $this->context);
-        $max = course_get_format($this->course)->get_max_sections();
-        if (course_get_format($this->course)->get_last_section_number() >= $max) {
-            throw new tool_exception('maxsections');
+        // Moodle 5.1 removed the limit on the number of sections.
+        if ($CFG->branch < 501) {
+            $format = course_get_format($this->course);
+            if ($format->get_last_section_number() >= $format->get_max_sections()) {
+                throw new tool_exception('maxsections');
+            }
         }
         $section = course_create_section($this->course);
         $this->write_section($this->section($section->id), [

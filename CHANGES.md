@@ -1,5 +1,12 @@
 # Changes
 
+## 0.4.0 (2026-12-29)
+
+- First beta, prepared for Moodle Marketplace.
+- Moodle 5.0 to 5.3 are declared as supported; 5.1, 5.2 and 5.3 are tested.
+- The installation package contains the English texts only.
+- README: external AI service, personal data, support.
+
 ## 0.3.0 (2026-12-29)
 
 - Code, comments, tool names and arguments are in English. All texts are in the language files, in English and French.
