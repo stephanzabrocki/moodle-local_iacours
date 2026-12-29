@@ -84,7 +84,7 @@ class server {
         return [
             'protocolVersion' => in_array($wanted, self::VERSIONS, true) ? $wanted : self::VERSIONS[0],
             'capabilities' => ['tools' => new \stdClass()],
-            'serverInfo' => ['name' => 'moodle-iacours', 'version' => '0.3.0'],
+            'serverInfo' => ['name' => 'moodle-iacours', 'version' => '0.4.0'],
             'instructions' => $instructions,
         ];
     }
