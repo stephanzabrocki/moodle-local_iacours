@@ -29,7 +29,6 @@ An option, off by default, adds 3 read-only tools that track students by codes s
 - A name that is also a common French word is only masked when it has a capital letter. The list of common words is French only.
 - File contents are not read, but file names are sent, after masking.
 - An AI that writes a name in the course and then reads the text again would learn whether this name belongs to an enrolled person.
-- OAuth is not supported, so clients that require it cannot connect.
 
 ## External AI service
 
@@ -50,6 +49,34 @@ The plugin contains no AI and calls no external service. The teacher connects an
 | Code, last visit, completed activities and quiz scores, only if tracking is open | Sent to the AI service |
 
 The plugin implements the Moodle Privacy API: this data can be exported and deleted with the standard tools. The names of the teachers who edit the course are not masked.
+
+## Experimental: connection without a key (OAuth)
+
+> **Warning.** This branch is a prototype. Nobody has reviewed its security. Do not install it on a production site.
+
+An AI asks for access, Moodle shows the teacher a page to allow or refuse it, and the AI receives temporary access. It follows the [authorization part of the MCP specification of 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization). Keys still work as before.
+
+1. An administrator ticks *Allow connections without a key* in the settings. It is off by default and needs HTTPS, except on `localhost`.
+2. In a course, *AI connector* shows the address of this course: `https://your-moodle/local/iacours/mcp.php/12`. The teacher adds it to the AI as a connector.
+3. The teacher logs in to Moodle as usual, chooses a lifetime and accepts. The course page lists the connections and can end them at any time.
+
+| Protection | How |
+| --- | --- |
+| Which AI services | Only the `client_id` addresses listed by the administrator (Client ID Metadata Documents). No dynamic registration. |
+| Stolen code | Valid 2 minutes, once, and only with the PKCE proof (S256). |
+| Stolen token | Valid 1 hour, for one teacher and one course. Renewed with a refresh token that changes each time. |
+| Copied refresh token | Using an old one closes the connection. |
+| Database leak | Only hashes of codes and tokens are stored. |
+| Teacher leaves the course | Rights are checked on every call. The same goes for the list of accepted AI services. |
+
+Not done:
+
+- No external security review, and no limit on the number of requests.
+- Tested on a local Moodle 4.5.8 with Claude Code and the official TypeScript MCP SDK only. No test yet with claude.ai or ChatGPT, which need a Moodle reachable over HTTPS.
+- A change of password in Moodle does not end the connections.
+- If the answer to a renewal is lost on the network, the teacher has to connect again.
+- The server metadata is only published under the plugin (`oauth.php/.well-known/openid-configuration`), the last address that clients try. The web server must pass the end of the path to PHP, as Moodle already asks for its *slash arguments*.
+- The MCP server itself speaks the protocol versions up to 2025-11-25, not yet 2026-07-28.
 
 ## Requirements
 

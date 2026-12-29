@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_iacours';
-$plugin->version   = 2026122903;
+$plugin->version   = 2026123000;
 $plugin->requires  = 2024100700; // Moodle 4.5.
-$plugin->supported = [405, 503];
-$plugin->maturity  = MATURITY_BETA;
-$plugin->release   = '0.4.0';
+$plugin->supported = [405, 405]; // The only branch the prototype was tested on.
+$plugin->maturity  = MATURITY_ALPHA;
+$plugin->release   = '0.5.0-oauth-prototype';

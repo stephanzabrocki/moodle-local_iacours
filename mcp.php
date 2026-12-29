@@ -22,6 +22,8 @@
  * @license   https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use local_iacours\local\oauth;
+use local_iacours\local\oauth_grant;
 use local_iacours\local\server;
 use local_iacours\local\token;
 use local_iacours\local\tracking;
@@ -29,7 +31,7 @@ use local_iacours\local\tracking;
 define('NO_MOODLE_COOKIES', true);
 define('NO_DEBUG_DISPLAY', true);
 
-// phpcs:ignore moodle.Files.RequireLogin.Missing -- Access is granted by a key.
+// phpcs:ignore moodle.Files.RequireLogin.Missing -- Access is granted by a key or an OAuth token.
 require(__DIR__ . '/../../config.php');
 
 /**
@@ -67,9 +69,19 @@ if (!empty($CFG->maintenance_enabled)) {
 // Depending on the web server, the header is only visible in one of these ways.
 $headers = array_change_key_case(function_exists('getallheaders') ? getallheaders() : []);
 $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? $headers['authorization'] ?? '';
-$token = preg_match('/^Bearer\s+(\S+)$/i', $header, $m) ? token::verify($m[1]) : null;
+$value = preg_match('/^Bearer\s+(\S+)$/i', $header, $m) ? $m[1] : null;
+// The plain address takes keys. The address of a course, "mcp.php/12", takes the OAuth tokens of this course only.
+$path = $_SERVER['PATH_INFO'] ?? '';
+$courseid = oauth::course_in_path($path);
+if ($path !== '' && ($courseid === null || !oauth::is_open())) {
+    local_iacours_send(404);
+}
+$token = null;
+if ($value !== null) {
+    $token = $courseid === null ? token::verify($value) : oauth_grant::verify($value, $courseid);
+}
 if (!$token) {
-    header('WWW-Authenticate: Bearer');
+    header('WWW-Authenticate: ' . ($courseid === null ? 'Bearer' : oauth::challenge($courseid, $value !== null)));
     local_iacours_send(401, server::failure(null, -32001, get_string('badkey', 'local_iacours')));
 }
 \core\session\manager::set_user(core_user::get_user($token->userid, '*', MUST_EXIST));

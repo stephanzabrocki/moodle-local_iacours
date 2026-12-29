@@ -46,4 +46,18 @@ if ($hassiteconfig) {
         90,
         PARAM_INT
     ));
+    $settings->add(new admin_setting_configcheckbox(
+        'local_iacours/oauth',
+        new lang_string('oauth', 'local_iacours'),
+        new lang_string('oauth_desc', 'local_iacours'),
+        0
+    ));
+    $settings->add(new admin_setting_configtextarea(
+        'local_iacours/oauthclients',
+        new lang_string('oauthclients', 'local_iacours'),
+        new lang_string('oauthclients_desc', 'local_iacours'),
+        "https://claude.ai/oauth/mcp-oauth-client-metadata\nhttps://claude.ai/oauth/claude-code-client-metadata\n"
+            . 'https://chatgpt.com/oauth/client.json',
+        PARAM_RAW_TRIMMED
+    ));
 }

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.5.0-oauth-prototype (not released)
+
+- **Experimental, not reviewed.** Connection without a key (OAuth), off by default, on its own branch.
+
 ## 0.4.0 (2026-12-29)
 
 - First beta, prepared for Moodle Marketplace.
