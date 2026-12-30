@@ -393,6 +393,7 @@ class tools {
         if (preg_match('/anonym_[0-9a-f]{10}/', $url)) {
             throw new tool_exception('codeinurl');
         }
+        $this->mask()->assert_no_personal_data($url);
         return $url;
     }
 

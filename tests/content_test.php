@@ -227,7 +227,8 @@ final class content_test extends \advanced_testcase {
      */
     public function test_maxima_code(): void {
         cas_checker::check(['m: rand_with_step(1,5,0.5); F: m*9.81; f(x):=x^2; y: f(2)', 'ta1: displaydp(F, 2)']);
-        cas_checker::check(['s: concat("a","b"); n: 3'], ['s: concat("a","b"); n: 2']);
+        // A safe function already present in the question remains usable.
+        cas_checker::check(['s: f("a","c"); n: 3'], ['s: f("a","b"); n: 2']);
         foreach (
             ['s: concat("a","b")', 's: ascii(60)', 'system("ls")', 's: "<b>"', 'x: inconnue(2)', '?print(1)', 'x: (f)(2)',
             'apply(f,[1])', 'stack_include("https://a.b")', "x: ''y", 's: "[[iframe]]"'] as $code
@@ -238,6 +239,24 @@ final class content_test extends \advanced_testcase {
         foreach (['[[jsxgraph]]', '[[ javascript ]]', '&#91;[iframe]]', '[[include src="x"/]]', '{@x'] as $block) {
             $this->assert_refused(fn() => cas_checker::check_blocks($block), $block);
         }
+    }
+
+    /**
+     * Unbounded loops and excessive STACK code are refused.
+     */
+    public function test_maxima_resource_limits(): void {
+        foreach (
+            ['while (true) x: 1;', 'for i:1:5 do x:x+1;', 'while true do x:x+1;', 'block([x],x:1)',
+            'return(1)', 'lambda([x],x)'] as $code
+        ) {
+            $this->assert_refused(fn() => cas_checker::check([$code]), $code);
+        }
+        // Old code cannot whitelist a dangerous function or construct.
+        foreach (['s: concat("a","b")', 'system("ls")', 'for i:1:5 do x:x+1;'] as $code) {
+            $this->assert_refused(fn() => cas_checker::check([$code], [$code]), $code);
+        }
+        $this->assert_refused(fn() => cas_checker::check([str_repeat('x', 10001)]));
+        $this->assert_refused(fn() => cas_checker::check(array_fill(0, 101, 'x: 1;')));
     }
 
     /**
@@ -271,6 +290,52 @@ final class content_test extends \advanced_testcase {
     public function test_names_under_a_fixed_key_of_h5p_are_masked(): void {
         $read = name_mask::for_course($this->course->id)->mask_all(['h5p' => ['type' => ['information' => 'Zimmermann']]]);
         $this->assertStringNotContainsString('Zimmermann', json_encode($read));
+    }
+
+    /**
+     * A personal H5P key fails closed instead of being sent to the AI.
+     */
+    public function test_personal_h5p_key_is_refused(): void {
+        $this->assert_refused(
+            fn() => name_mask::for_course($this->course->id)->mask_all(['h5p' => ['Zimmermann' => 'value']])
+        );
+        global $DB;
+        $DB->set_field('user', 'idnumber', '12345', ['id' => $this->student->id]);
+        // A numeric JSON object key becomes an integer in a PHP array.
+        $this->assert_refused(
+            fn() => name_mask::for_course($this->course->id)->mask_all(['h5p' => [12345 => 'value']])
+        );
+    }
+
+    /**
+     * The same name has different pseudonyms in different courses.
+     */
+    public function test_pseudonyms_are_course_specific(): void {
+        $other = $this->getDataGenerator()->create_course();
+        $this->getDataGenerator()->enrol_user($this->student->id, $other->id, 'student');
+        $first = name_mask::for_course($this->course->id);
+        $second = name_mask::for_course($other->id);
+        $this->assertNotSame($first->mask('Zimmermann'), $second->mask('Zimmermann'));
+    }
+
+    /**
+     * Old site-wide pseudonyms remain readable and are upgraded on output.
+     */
+    public function test_legacy_pseudonym_is_supported(): void {
+        $mask = name_mask::for_course($this->course->id);
+        $secret = (string)get_config('local_iacours', 'secret');
+        $legacy = 'anonym_' . substr(hash_hmac('sha256', 'Zimmermann', $secret), 0, 10);
+        $current = $mask->mask('Zimmermann');
+        $this->assertSame($current, $mask->mask($legacy));
+        $this->assertSame('Zimmermann', $mask->unmask($legacy));
+    }
+
+    /**
+     * An unknown pseudonym is not sent to the AI.
+     */
+    public function test_unknown_pseudonym_is_refused(): void {
+        $this->expectException(tool_exception::class);
+        name_mask::for_course($this->course->id)->mask_all('anonym_0123456789');
     }
 
     /**

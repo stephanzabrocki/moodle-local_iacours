@@ -22,6 +22,7 @@
  * @license   https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use local_iacours\local\oauth;
 use local_iacours\local\token;
 use local_iacours\local\change_log;
 use local_iacours\local\tracking;
@@ -34,6 +35,7 @@ $course = get_course($id);
 require_login($course);
 $context = context_course::instance($id);
 require_capability('local/iacours:use', $context);
+require_capability('moodle/course:manageactivities', $context);
 
 $url = new moodle_url('/local/iacours/index.php', ['id' => $id]);
 $PAGE->set_url($url);
@@ -59,6 +61,11 @@ if ($action !== '' && data_submitted()) {
     } else if ($action === 'revoke') {
         $DB->delete_records('local_iacours_token', [
             'id' => required_param('key', PARAM_INT), 'userid' => $USER->id, 'courseid' => $id,
+        ]);
+        redirect($url);
+    } else if ($action === 'disconnect') {
+        $DB->delete_records('local_iacours_oauth', [
+            'id' => required_param('connection', PARAM_INT), 'userid' => $USER->id, 'courseid' => $id,
         ]);
         redirect($url);
     } else if ($action === 'restore') {
@@ -127,6 +134,33 @@ if (tracking::is_allowed()) {
 echo html_writer::tag('button', get_string('createkey', 'local_iacours'), ['type' => 'submit', 'class' => 'btn btn-primary']);
 echo html_writer::end_tag('form');
 
+if (oauth::is_open()) {
+    echo $OUTPUT->heading(get_string('oauthconnections', 'local_iacours'), 3);
+    echo html_writer::tag('p', get_string('oauthconnections_desc', 'local_iacours'));
+    echo html_writer::tag('p', html_writer::tag('code', oauth::resource($id)));
+    $connections = $DB->get_records_select(
+        'local_iacours_oauth',
+        'userid = ? AND courseid = ? AND accesshash IS NOT NULL',
+        [$USER->id, $id],
+        'timecreated DESC'
+    );
+    $table = new html_table();
+    $table->head = [
+        get_string('oauthservice', 'local_iacours'), get_string('expires', 'local_iacours'),
+        get_string('lastused', 'local_iacours'), '',
+    ];
+    foreach ($connections as $c) {
+        $table->data[] = [
+            s($c->clientname) . ' (' . s(parse_url($c->clientid, PHP_URL_HOST)) . ')'
+                . ($c->tracking ? ' (' . get_string('withtracking', 'local_iacours') . ')' : ''),
+            userdate($c->timeexpires),
+            $c->lastused ? userdate($c->lastused) : get_string('never'),
+            $button('disconnect', ['connection' => $c->id], get_string('oauthdisconnect', 'local_iacours')),
+        ];
+    }
+    echo $connections ? html_writer::table($table) : html_writer::tag('p', get_string('oauthnone', 'local_iacours'));
+}
+
 $seesnames = has_all_capabilities(
     ['moodle/grade:viewall', 'moodle/course:viewparticipants', 'moodle/site:accessallgroups'],
     $context
@@ -137,7 +171,7 @@ if (tracking::is_allowed() && $seesnames) {
     $table = new html_table();
     $table->head = [get_string('code', 'local_iacours'), get_string('fullname')];
     foreach ((new tracking($course))->codes() as $userid => $code) {
-        $table->data[] = [$code, fullname(core_user::get_user($userid))];
+        $table->data[] = [$code, s(fullname(core_user::get_user($userid)))];
     }
     echo html_writer::tag('details', html_writer::tag('summary', get_string('showstudentcodes', 'local_iacours'))
         . html_writer::table($table), ['class' => 'mb-4']);

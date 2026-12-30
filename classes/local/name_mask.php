@@ -68,6 +68,18 @@ class name_mask {
     /** @var string[]|null names by code */
     private ?array $names = null;
 
+    /** @var array<string, string>|null names by legacy code */
+    private ?array $legacynames = null;
+
+    /** @var array<string, string>|null legacy code to current code */
+    private ?array $legacytocurrent = null;
+
+    /** @var array<string, string> codes issued by this mask and their spellings */
+    private array $issuednames = [];
+
+    /** @var int course used to make pseudonyms unlinkable between courses */
+    private int $courseid;
+
     /** @var string secret key of the site */
     private string $secret;
 
@@ -78,8 +90,10 @@ class name_mask {
      * Prepares the mask.
      *
      * @param array $people users to protect
+     * @param int $courseid course used to isolate pseudonyms
      */
-    public function __construct(array $people) {
+    public function __construct(array $people, int $courseid = 0) {
+        $this->courseid = $courseid;
         $this->secret = (string)get_config('local_iacours', 'secret');
         if (strlen($this->secret) < 32) {
             throw new \coding_exception('local_iacours: the secret key is missing');
@@ -100,7 +114,7 @@ class name_mask {
     }
 
     /**
-     * Mask of everyone related to a course, except the teachers who edit it.
+     * Mask of everyone related to a course, including former participants.
      *
      * @param int $courseid
      * @return self
@@ -111,6 +125,30 @@ class name_mask {
         $fields = 'u.id, u.firstname, u.lastname, u.middlename, u.alternatename, u.firstnamephonetic, '
             . 'u.lastnamephonetic, u.email, u.username, u.idnumber';
         $people = get_enrolled_users($context, '', 0, $fields);
+        // Keep former participants, even when their enrolment has ended.
+        $people += $DB->get_records_sql(
+            "SELECT $fields FROM {user} u WHERE u.id IN (
+                SELECT ue.userid FROM {user_enrolments} ue
+                JOIN {enrol} e ON e.id = ue.enrolid WHERE e.courseid = ?)",
+            [$courseid]
+        );
+        // A visit, a completion or an attempt is enough to identify a participant.
+        $people += $DB->get_records_sql(
+            "SELECT $fields FROM {user} u WHERE u.id IN (
+                SELECT la.userid FROM {user_lastaccess} la WHERE la.courseid = ?)",
+            [$courseid]
+        );
+        $people += $DB->get_records_sql(
+            "SELECT $fields FROM {user} u WHERE u.id IN (
+                SELECT cmc.userid FROM {course_modules_completion} cmc
+                JOIN {course_modules} cm ON cm.id = cmc.coursemoduleid WHERE cm.course = ?)",
+            [$courseid]
+        );
+        $people += $DB->get_records_sql(
+            "SELECT $fields FROM {user} u WHERE u.id IN (
+                SELECT qa.userid FROM {quiz_attempts} qa JOIN {quiz} q ON q.id = qa.quiz WHERE q.course = ?)",
+            [$courseid]
+        );
         // Former participants who still have, or once had, a grade in the course.
         foreach (['grade_grades', 'grade_grades_history'] as $table) {
             $people += $DB->get_records_sql(
@@ -126,8 +164,9 @@ class name_mask {
               OR u.id IN (SELECT r.userid FROM {role_assignments} r WHERE r.contextid = ?)",
             [$courseid, $context->id]
         );
-        $teachers = get_users_by_capability($context, 'moodle/course:manageactivities', 'u.id');
-        return new self(array_diff_key($people, $teachers));
+        // Do not exempt users with a powerful role: a student must never become
+        // readable merely because a role also grants manageactivities.
+        return new self($people, $courseid);
     }
 
     /**
@@ -174,7 +213,40 @@ class name_mask {
      * @return string
      */
     private function code(string $spelling): string {
+        // The course id prevents the same person from being linked between courses.
+        $value = $this->courseid > 0 ? $this->courseid . "\0" . $spelling : $spelling;
+        $code = 'anonym_' . substr(hash_hmac('sha256', $value, $this->secret), 0, 10);
+        $this->issuednames[$code] = $spelling;
+        return $code;
+    }
+
+    /**
+     * Code used by versions before course-specific pseudonyms.
+     *
+     * @param string $spelling word as it is written
+     * @return string
+     */
+    private function legacy_code(string $spelling): string {
         return 'anonym_' . substr(hash_hmac('sha256', $spelling, $this->secret), 0, 10);
+    }
+
+    /**
+     * Converts old pseudonyms to the course-specific form when possible.
+     *
+     * @param string $text text to normalize
+     * @return string
+     */
+    private function replace_legacy_codes(string $text): string {
+        if (!str_contains($text, 'anonym_')) {
+            return $text;
+        }
+        $this->known_names();
+        if (empty($this->legacytocurrent)) {
+            return $text;
+        }
+        return preg_replace_callback('/anonym_[0-9a-f]{10}/', function ($m) {
+            return $this->legacytocurrent[$m[0]] ?? $m[0];
+        }, $text) ?? throw new \moodle_exception('invaliddata', 'error');
     }
 
     /**
@@ -184,7 +256,7 @@ class name_mask {
      * @return string
      */
     public function mask(string $text): string {
-        $text = $this->nfc(self::decode_letters($text));
+        $text = $this->replace_legacy_codes($this->nfc(self::decode_letters($text)));
         // Addresses, usernames, student numbers.
         $text = preg_replace_callback('/[\p{L}\p{N}][\p{L}\p{M}\p{N}._@+\-]*[\p{L}\p{N}]/u', function ($m) {
             return isset($this->identifiers[\core_text::strtolower($m[0])]) ? $this->code($m[0]) : $m[0];
@@ -231,6 +303,39 @@ class name_mask {
     }
 
     /**
+     * Refuses raw names and identifiers supplied by the AI.
+     *
+     * Masked codes are allowed: they are the only way to write a protected name back.
+     *
+     * @param string $text text to inspect
+     */
+    public function assert_no_personal_data(string $text): void {
+        $normalized = $this->nfc(self::decode_letters($text));
+        $found = false;
+        $normalized = preg_replace_callback('/[\p{L}\p{N}][\p{L}\p{M}\p{N}._@+\-]*[\p{L}\p{N}]/u', function ($m) use (&$found) {
+            if (isset($this->identifiers[\core_text::strtolower($m[0])])) {
+                $found = true;
+            }
+            return $m[0];
+        }, $normalized) ?? throw new \moodle_exception('invaliddata', 'error');
+        if ($found) {
+            throw new tool_exception('personaldata');
+        }
+        $pattern = '~anonym_[0-9a-f]{10}|protected_block_[0-9a-f]{10}|@@PLUGINFILE@@|</?[a-z][a-z0-9]*(?=[\s>/])|&[a-zA-Z]+;'
+            . '|\\\\(?:[a-z]+|Delta|Omega|Phi|Psi|Sigma|Theta|Lambda|Gamma|Pi|Xi|Upsilon)(?![\p{L}])'
+            . '|(\p{L}[\p{L}\p{M}]*)~u';
+        preg_replace_callback($pattern, function ($m) use (&$found) {
+            if (!empty($m[1]) && $this->is_name($m[1])) {
+                $found = true;
+            }
+            return $m[0];
+        }, $normalized) ?? throw new \moodle_exception('invaliddata', 'error');
+        if ($found) {
+            throw new tool_exception('personaldata');
+        }
+    }
+
+    /**
      * Restores the names in a text written by the AI, already cleaned.
      *
      * @param string $text
@@ -238,11 +343,13 @@ class name_mask {
      * @return string
      */
     public function unmask(string $text, string $old = ''): string {
+        $this->assert_no_personal_data($text);
         if (!preg_match(self::CODE, $text)) {
             return $text;
         }
         $this->refuse_leak($text, $old);
-        $names = $this->known_names() + $this->names_in_text($old);
+        $this->known_names();
+        $names = array_merge($this->legacynames ?? [], $this->names, $this->issuednames, $this->names_in_text($old));
         return preg_replace_callback(self::CODE, function ($m) use ($names) {
             if (!isset($names[$m[0]])) {
                 throw new tool_exception('unknowncode');
@@ -308,12 +415,20 @@ class name_mask {
     private function known_names(): array {
         if ($this->names === null) {
             $this->names = [];
+            $this->legacynames = [];
+            $this->legacytocurrent = [];
             foreach (array_unique($this->spellings) as $e) {
                 foreach ([$e, \core_text::specialtoascii($e)] as $v) {
                     $lower = \core_text::strtolower($v);
                     $forms = [$v, $lower, \core_text::strtoupper($v), \core_text::strtotitle($lower)];
                     foreach ($forms as $form) {
-                        $this->names[$this->code($form)] = $form;
+                        $current = $this->code($form);
+                        $legacy = $this->legacy_code($form);
+                        $this->names[$current] = $form;
+                        $this->legacynames[$legacy] = $form;
+                        if ($legacy !== $current) {
+                            $this->legacytocurrent[$legacy] = $current;
+                        }
                     }
                 }
             }
@@ -341,9 +456,29 @@ class name_mask {
     }
 
     /**
+     * Refuses an unknown pseudonym instead of sending it to the AI.
+     *
+     * @param string $text masked text
+     */
+    private function assert_known_codes(string $text): void {
+        if (!str_contains($text, 'anonym_')) {
+            return;
+        }
+        $this->known_names();
+        $known = $this->issuednames + ($this->legacynames ?? []);
+        preg_match_all('/anonym_[0-9a-f]{10}/', $text, $found);
+        foreach ($found[0] as $code) {
+            if (!isset($known[$code])) {
+                throw new tool_exception('unknowncode');
+            }
+        }
+    }
+
+    /**
      * Masks all the strings of a result, except the fixed words of the connector.
      *
-     * In an H5P content the keys do not come from the connector: everything is masked.
+     * Personal data in an H5P key makes the whole read fail closed: silently
+     * leaving or renaming such a key could disclose it or break the H5P structure.
      *
      * @param mixed $data result of a tool
      * @param bool $everywhere mask the values of fixed keys too
@@ -351,10 +486,19 @@ class name_mask {
      */
     public function mask_all(mixed $data, bool $everywhere = false): mixed {
         if (is_string($data)) {
-            return $this->mask($data);
+            $masked = $this->mask($data);
+            $this->assert_known_codes($masked);
+            return $masked;
         }
         if (is_array($data)) {
             foreach ($data as $key => $value) {
+                if ($everywhere && (is_string($key) || is_int($key))) {
+                    // JSON decoding can turn a numeric object key into an integer.
+                    $this->assert_no_personal_data((string)$key);
+                    if (is_string($key) && preg_match('/anonym_[0-9a-f]{10}/', $key)) {
+                        throw new tool_exception('personaldata');
+                    }
+                }
                 if ($everywhere || !in_array($key, self::FIXED_KEYS, true)) {
                     $data[$key] = $this->mask_all($value, $everywhere || $key === 'h5p');
                 }

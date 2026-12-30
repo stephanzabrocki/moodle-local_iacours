@@ -32,6 +32,23 @@ class h5p_editor {
     private const FIXED = ['path', 'mime', 'library', 'subContentId', 'codecs'];
 
     /**
+     * Checks an H5P key or JSON pointer segment before it is used.
+     *
+     * @param string $key key to inspect
+     * @param name_mask $mask course mask
+     * @param bool $validate whether to enforce the safe key syntax
+     */
+    private static function check_key(string $key, name_mask $mask, bool $validate = true): void {
+        $mask->assert_no_personal_data($key);
+        if (preg_match('/anonym_[0-9a-f]{10}/', $key)) {
+            throw new tool_exception('personaldata');
+        }
+        if ($validate && !preg_match('/^[\w\-]+$/', $key)) {
+            throw new tool_exception('h5pbadkey');
+        }
+    }
+
+    /**
      * Applies changes.
      *
      * @param string $json current content
@@ -52,7 +69,11 @@ class h5p_editor {
                 fn($p) => str_replace(['~1', '~0'], ['/', '~'], $p),
                 explode('/', ltrim($c['pointer'], '/'))
             );
+            foreach ($path as $key) {
+                self::check_key($key, $mask, false);
+            }
             $last = array_pop($path);
+            self::check_key($last, $mask, false);
             $parent = &$content;
             foreach ($path as $key) {
                 if (!is_array($parent) || !array_key_exists($key, $parent)) {
@@ -137,8 +158,8 @@ class h5p_editor {
     private static function clean(mixed $v, string $key, string $old, array $present, name_mask $mask): mixed {
         if (is_array($v)) {
             foreach ($v as $k => $x) {
-                if (is_string($k) && !preg_match('/^[\w\-]+$/', $k)) {
-                    throw new tool_exception('h5pbadkey');
+                if (is_string($k)) {
+                    self::check_key($k, $mask);
                 }
                 $v[$k] = self::clean($x, (string)$k, $old, $present, $mask);
             }

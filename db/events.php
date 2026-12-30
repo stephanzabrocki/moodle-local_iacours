@@ -29,4 +29,8 @@ $observers = [
         'eventname' => '\core\event\course_deleted',
         'callback' => '\local_iacours\local\token::course_deleted',
     ],
+    [
+        'eventname' => '\core\event\user_deleted',
+        'callback' => '\local_iacours\local\token::user_deleted',
+    ],
 ];
