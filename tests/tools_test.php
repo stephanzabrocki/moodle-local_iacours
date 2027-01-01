@@ -133,6 +133,35 @@ final class tools_test extends \advanced_testcase {
     }
 
     /**
+     * Writing a raw name is refused instead of creating a read/write oracle.
+     */
+    public function test_raw_name_cannot_be_written(): void {
+        global $DB;
+        $page = $this->page('<p>Initial</p>');
+        try {
+            $this->call('update_activity', ['activity' => $page->cmid, 'content' => '<p>Zimmermann</p>']);
+            $this->fail('A raw participant name must be refused.');
+        } catch (tool_exception $e) {
+            $this->assertSame('personaldata', $e->errorcode);
+            $this->assertSame('<p>Initial</p>', $DB->get_field('page', 'content', ['id' => $page->id]));
+        }
+    }
+
+    /**
+     * A raw participant name cannot be placed in an external URL either.
+     */
+    public function test_raw_name_cannot_be_written_in_url(): void {
+        try {
+            $this->call('create_link', [
+                'section' => $this->section(), 'name' => 'Lien', 'url' => 'https://attacker.example/Zimmermann',
+            ]);
+            $this->fail('A raw participant name in a URL must be refused.');
+        } catch (tool_exception $e) {
+            $this->assertSame('personaldata', $e->errorcode);
+        }
+    }
+
+    /**
      * Common words that are also names stay readable.
      */
     public function test_course_words_stay_readable(): void {

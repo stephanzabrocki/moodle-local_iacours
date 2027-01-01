@@ -84,7 +84,7 @@ class server {
         return [
             'protocolVersion' => in_array($wanted, self::VERSIONS, true) ? $wanted : self::VERSIONS[0],
             'capabilities' => ['tools' => new \stdClass()],
-            'serverInfo' => ['name' => 'moodle-iacours', 'version' => '0.4.0'],
+            'serverInfo' => ['name' => 'moodle-iacours', 'version' => '0.5.1'],
             'instructions' => $instructions,
         ];
     }
@@ -107,10 +107,9 @@ class server {
         } catch (\required_capability_exception) {
             $text = get_string('nocapability', 'local_iacours');
         } catch (\Throwable $e) {
-            // The original message may contain a name: it stays in the server log.
+            // Exception messages and traces can contain participant data. Keep
+            // only a non-sensitive reference and the location in the log.
             $reference = bin2hex(random_bytes(4));
-            debugging("local_iacours $reference: " . $e->getMessage() . "\n" . $e->getTraceAsString(), DEBUG_NORMAL);
-            // The administrator needs a trace even when debugging is off.
             // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative
             error_log("local_iacours $reference: " . get_class($e) . ' ' . $e->getFile() . ':' . $e->getLine());
             $text = get_string('servererror', 'local_iacours', $reference);

@@ -39,7 +39,7 @@ class provider implements
     \core_privacy\local\request\core_userlist_provider,
     \core_privacy\local\request\plugin\provider {
     /** @var string[] tables with personal data */
-    private const TABLES = ['local_iacours_token', 'local_iacours_log', 'local_iacours_alias'];
+    private const TABLES = ['local_iacours_token', 'local_iacours_oauth', 'local_iacours_log', 'local_iacours_alias'];
 
     /**
      * Describes the stored data.
@@ -49,8 +49,11 @@ class provider implements
      */
     public static function get_metadata(collection $collection): collection {
         $fields = [
-            'local_iacours_token' => ['userid', 'name', 'timecreated', 'lastused'],
-            'local_iacours_log' => ['userid', 'tool', 'target', 'previousdata', 'timecreated'],
+            'local_iacours_token' => ['userid', 'courseid', 'name', 'timecreated', 'timeexpires', 'lastused', 'tracking'],
+            'local_iacours_oauth' => [
+                'userid', 'courseid', 'clientid', 'clientname', 'redirecturi', 'timecreated', 'timeexpires', 'lastused', 'tracking',
+            ],
+            'local_iacours_log' => ['userid', 'courseid', 'tool', 'target', 'previousdata', 'timecreated'],
             'local_iacours_alias' => ['userid', 'code'],
         ];
         foreach ($fields as $table => $names) {
@@ -113,13 +116,24 @@ class provider implements
             }
             $filter = ['userid' => $contextlist->get_user()->id, 'courseid' => $context->instanceid];
             writer::with_context($context)->export_data([get_string('pluginname', 'local_iacours')], (object)[
-                'keys' => array_values($DB->get_records('local_iacours_token', $filter, 'id', 'id, name, timecreated, lastused')),
+                'keys' => array_values($DB->get_records(
+                    'local_iacours_token',
+                    $filter,
+                    'id',
+                    'id, courseid, name, timecreated, timeexpires, lastused, tracking'
+                )),
+                'connections' => array_values($DB->get_records(
+                    'local_iacours_oauth',
+                    $filter,
+                    'id',
+                    'id, courseid, clientid, clientname, redirecturi, timecreated, timeexpires, lastused, tracking'
+                )),
                 'code' => $DB->get_field('local_iacours_alias', 'code', $filter) ?: null,
                 'log' => array_values($DB->get_records(
                     'local_iacours_log',
                     $filter,
                     'id',
-                    'id, tool, target, previousdata, timecreated'
+                    'id, courseid, tool, target, previousdata, timecreated'
                 )),
             ]);
         }

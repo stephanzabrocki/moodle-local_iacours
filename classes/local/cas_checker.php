@@ -43,11 +43,19 @@ class cas_checker {
         'verb', 'noun', 'opsubst', 'subst_string', 'compile', 'translate',
     ];
 
+    /** @var int maximum bytes of Maxima code accepted from the AI */
+    private const MAX_CODE_BYTES = 10000;
+    /** @var int maximum number of statements accepted from the AI */
+    private const MAX_STATEMENTS = 100;
+
+    /** @var string[] Maxima control constructs which can run unbounded code */
+    private const CONTROL = ['for', 'while', 'do', 'block', 'return', 'lambda'];
+
     /** @var string[] usual functions in physics and mathematics */
     private const ALLOWED = [
         'rand', 'rand_with_prohib', 'rand_with_step', 'rand_selection', 'rand_selection_with_replacement',
-        'random_permutation', 'if', 'then', 'else', 'and', 'or', 'not', 'for', 'while', 'do', 'block', 'is', 'return',
-        'lambda', 'sum', 'product', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sinh', 'cosh', 'tanh',
+        'random_permutation', 'if', 'then', 'else', 'and', 'or', 'not', 'is',
+        'sum', 'product', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sinh', 'cosh', 'tanh',
         'asinh', 'acosh', 'atanh', 'sec', 'csc', 'cot', 'exp', 'log', 'ln', 'lg', 'sqrt', 'abs', 'signum', 'floor',
         'ceiling', 'round', 'truncate', 'min', 'max', 'mod', 'gcd', 'lcm', 'factorial', 'binomial', 'float', 'numer',
         'bfloat', 'rationalize', 'rat', 'ratsimp', 'fullratsimp', 'radcan', 'ev', 'expand', 'factor', 'partfrac',
@@ -67,7 +75,7 @@ class cas_checker {
      * Refuses new code that goes beyond calculation.
      *
      * @param array $newcode code written by the AI
-     * @param array $oldcode code already in the question, accepted unchanged
+     * @param array $oldcode safe code already in the question, accepted unchanged
      */
     public static function check(array $newcode, array $oldcode = []): void {
         $known = [];
@@ -76,11 +84,24 @@ class cas_checker {
             foreach (self::statements($code) as $instruction) {
                 $known[$instruction] = true;
                 foreach (self::called_names($instruction) as $name) {
-                    $allowed[$name] = true;
+                    // An old question must not become a way to reintroduce a
+                    // forbidden function or an unbounded control construct.
+                    if (!in_array($name, self::FORBIDDEN, true) && !in_array($name, self::CONTROL, true)) {
+                        $allowed[$name] = true;
+                    }
                 }
             }
         }
-        $instructions = array_merge([], ...array_map(self::statements(...), array_values($newcode)));
+        foreach ($newcode as $code) {
+            if (strlen($code) > self::MAX_CODE_BYTES) {
+                throw new tool_exception('castoolong');
+            }
+        }
+        $codeblocks = array_map(self::statements(...), array_values($newcode));
+        $instructions = array_merge([], ...$codeblocks);
+        if (count($instructions) > self::MAX_STATEMENTS) {
+            throw new tool_exception('castoomanys');
+        }
         // Functions defined in the question itself can be called.
         foreach ($instructions as $instruction) {
             if (preg_match('/^([a-zA-Z_]\w*)\s*\([^()]*\)\s*:=/', $instruction, $m)) {
@@ -88,9 +109,26 @@ class cas_checker {
             }
         }
         foreach ($instructions as $instruction) {
+            // Check even an instruction copied verbatim from the old question:
+            // copying it to another question is still a new use of that code.
+            self::check_forbidden($instruction);
             if (!isset($known[$instruction])) {
                 self::check_statement($instruction, $allowed);
             }
+        }
+    }
+
+    /**
+     * Refuses forbidden functions and control constructs, including bare Maxima syntax.
+     *
+     * @param string $instruction one statement
+     */
+    private static function check_forbidden(string $instruction): void {
+        $rest = preg_replace('/"(?:[^"\\\\]|\\\\.)*"/s', '0', $instruction);
+        preg_match_all('/[a-zA-Z_%][\w%]*/', $rest, $names);
+        $forbidden = array_intersect($names[0], array_merge(self::FORBIDDEN, self::CONTROL));
+        if ($forbidden) {
+            throw new tool_exception('casforbidden', implode(', ', $forbidden));
         }
     }
 

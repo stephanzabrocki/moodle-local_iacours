@@ -40,8 +40,6 @@ class token {
      */
     public static function create(int $userid, int $courseid, string $name, int $days, bool $tracking = false): string {
         global $DB;
-        $max = max(1, (int)get_config('local_iacours', 'maxdays'));
-        $days = min(max(1, $days), $max);
         $value = 'iac_' . bin2hex(random_bytes(32));
         $DB->insert_record('local_iacours_token', (object)[
             'tokenhash' => hash('sha256', $value),
@@ -50,7 +48,7 @@ class token {
             'name' => \core_text::substr($name, 0, 100),
             'timecreated' => time(),
             'tracking' => (int)($tracking && tracking::is_allowed()),
-            'timeexpires' => time() + $days * DAYSECS,
+            'timeexpires' => time() + self::limit_days($days) * DAYSECS,
         ]);
         return $value;
     }
@@ -70,18 +68,7 @@ class token {
         if (!$token || $token->timeexpires < time()) {
             return null;
         }
-        $user = $DB->get_record('user', ['id' => $token->userid, 'deleted' => 0, 'suspended' => 0, 'confirmed' => 1]);
-        $context = \context_course::instance($token->courseid, IGNORE_MISSING);
-        if (!$user || !$context) {
-            return null;
-        }
-        if (!is_enrolled($context, $user, '', true) && !is_viewing($context, $user)) {
-            return null;
-        }
-        if (
-            !has_capability('local/iacours:use', $context, $user)
-            || !has_capability('moodle/course:manageactivities', $context, $user)
-        ) {
+        if (!self::is_teacher_allowed($token->userid, $token->courseid)) {
             return null;
         }
         $DB->set_field('local_iacours_token', 'lastused', time(), ['id' => $token->id]);
@@ -89,14 +76,55 @@ class token {
     }
 
     /**
-     * Deletes the keys, the codes and the log of a deleted course.
+     * Tells whether a teacher may still connect an AI to a course.
+     *
+     * @param int $userid
+     * @param int $courseid
+     * @return bool
+     */
+    public static function is_teacher_allowed(int $userid, int $courseid): bool {
+        global $DB;
+        $user = $DB->get_record('user', ['id' => $userid, 'deleted' => 0, 'suspended' => 0, 'confirmed' => 1]);
+        $context = \context_course::instance($courseid, IGNORE_MISSING);
+        return $user && $context
+            && (is_enrolled($context, $user, '', true) || is_viewing($context, $user))
+            && has_all_capabilities(['local/iacours:use', 'moodle/course:manageactivities'], $context, $user);
+    }
+
+    /**
+     * Keeps a lifetime within the site setting.
+     *
+     * @param int $days
+     * @return int
+     */
+    public static function limit_days(int $days): int {
+        return min(max(1, $days), max(1, (int)get_config('local_iacours', 'maxdays')));
+    }
+
+    /**
+     * Deletes the keys, the connections, the codes and the log of a deleted course.
      *
      * @param \core\event\course_deleted $event
      */
     public static function course_deleted(\core\event\course_deleted $event): void {
         global $DB;
         $DB->delete_records('local_iacours_token', ['courseid' => $event->objectid]);
+        $DB->delete_records('local_iacours_oauth', ['courseid' => $event->objectid]);
         $DB->delete_records('local_iacours_log', ['courseid' => $event->objectid]);
         $DB->delete_records('local_iacours_alias', ['courseid' => $event->objectid]);
+    }
+
+    /**
+     * Deletes connector data when a user account is deleted.
+     *
+     * @param \core\event\user_deleted $event
+     */
+    public static function user_deleted(\core\event\user_deleted $event): void {
+        global $DB;
+        $userid = $event->objectid;
+        $DB->delete_records('local_iacours_token', ['userid' => $userid]);
+        $DB->delete_records('local_iacours_oauth', ['userid' => $userid]);
+        $DB->delete_records('local_iacours_log', ['userid' => $userid]);
+        $DB->delete_records('local_iacours_alias', ['userid' => $userid]);
     }
 }

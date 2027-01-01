@@ -41,7 +41,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      */
     public function test_metadata(): void {
         $items = provider::get_metadata(new collection('local_iacours'))->get_collection();
-        $this->assertCount(4, $items);
+        $this->assertCount(5, $items);
         foreach ($items as $item) {
             foreach (array_merge([$item->get_summary()], $item->get_privacy_fields()) as $string) {
                 $this->assertTrue(get_string_manager()->string_exists($string, 'local_iacours'), $string);

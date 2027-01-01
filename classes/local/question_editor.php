@@ -726,24 +726,38 @@ class question_editor {
      * @return array errors found, and whether the expected answer gets full marks
      */
     private function try_out(int $id): array {
-        \question_bank::notify_question_edited($id);
-        $correct = true;
-        foreach ([1, 2, 3] as $seed) {
-            try {
-                $question = \question_bank::load_question($id);
-                $trial = \question_engine::make_questions_usage_by_activity('local_iacours', $this->context);
-                $trial->set_preferred_behaviour('deferredfeedback');
-                $slot = $trial->add_question($question, 1);
-                $trial->start_question($slot, min($seed, $question->get_num_variants()));
-                if ($question->runtimeerrors) {
-                    return ['errors' => self::plain(implode(' ', array_keys($question->runtimeerrors))), 'correct' => false];
+        $previous = (int)ini_get('max_execution_time');
+        $limit = function_exists('set_time_limit') && ($previous <= 0 || $previous > 10);
+        if ($limit) {
+            set_time_limit(10);
+        }
+        try {
+            \question_bank::notify_question_edited($id);
+            $correct = true;
+            foreach ([1, 2, 3] as $seed) {
+                try {
+                    $question = \question_bank::load_question($id);
+                    $trial = \question_engine::make_questions_usage_by_activity('local_iacours', $this->context);
+                    $trial->set_preferred_behaviour('deferredfeedback');
+                    $slot = $trial->add_question($question, 1);
+                    $trial->start_question($slot, min($seed, $question->get_num_variants()));
+                    if ($question->runtimeerrors) {
+                        return ['errors' => self::plain(implode(' ', array_keys($question->runtimeerrors))), 'correct' => false];
+                    }
+                    $answer = $question->get_correct_response();
+                    $correct = $correct && $answer && $question->grade_response($answer)[0] > 0.999;
+                } catch (\Throwable $e) {
+                    $reference = bin2hex(random_bytes(4));
+                    // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative
+                    error_log("local_iacours stack $reference: " . get_class($e) . ' ' . $e->getFile() . ':' . $e->getLine());
+                    return ['errors' => get_string('servererror', 'local_iacours', $reference), 'correct' => false];
                 }
-                $answer = $question->get_correct_response();
-                $correct = $correct && $answer && $question->grade_response($answer)[0] > 0.999;
-            } catch (\Throwable $e) {
-                return ['errors' => self::plain($e->getMessage()), 'correct' => false];
+            }
+            return ['errors' => '', 'correct' => $correct];
+        } finally {
+            if ($limit) {
+                set_time_limit($previous);
             }
         }
-        return ['errors' => '', 'correct' => $correct];
     }
 }
