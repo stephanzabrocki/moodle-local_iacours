@@ -4,7 +4,7 @@ A Moodle plugin that lets a teacher connect an AI to the content of one course, 
 
 The plugin is an [MCP](https://modelcontextprotocol.io) server. It works with any AI client that supports MCP over HTTP with a bearer key, whatever the vendor of the model.
 
-**Status: beta.** It has been tested with Claude, Mistral and ChatGPT on a local Moodle. It has not had an external security review: do your own review before you install it on a production site.
+**Status: alpha.** It has been tested with Claude, Mistral and ChatGPT on a local Moodle. It has not had an external security review: do your own review and test it on a non-production site before any production use.
 
 ## What the AI can do
 
@@ -55,7 +55,7 @@ The plugin implements the Moodle Privacy API: this data can be exported and dele
 
 ## Experimental: connection without a key (OAuth)
 
-> **Warning.** This branch is a prototype. Nobody has reviewed its security. Do not install it on a production site.
+> **Warning.** OAuth is an alpha feature and has not had an external security review. Test it on a non-production site before any production use.
 
 An AI asks for access, Moodle shows the teacher a page to allow or refuse it, and the AI receives temporary access. It follows the [authorization part of the MCP specification of 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization). Keys still work as before.
 
@@ -121,7 +121,10 @@ Build the installation package, which leaves out the French texts because Moodle
 
 ```
 git archive --prefix=iacours/ -o local_iacours.zip HEAD
+sha256sum local_iacours.zip
 ```
+
+The ZIP must contain one top-level `iacours/` folder, with `version.php` at `iacours/version.php`. See `MARKETPLACE.md` in the source repository for the listing draft and the remaining submission checks.
 
 ## Support
 

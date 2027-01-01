@@ -2,6 +2,7 @@
 
 ## 0.5.1-security (not released)
 
+- Prepare the Moodle Marketplace listing, release notes and installation package.
 - Declare Moodle 4.5 to 5.3 support after full plugin PHPUnit suites passed on 4.5.8, 5.1.9, 5.2.6 and 5.3.2. The optional `qbank_importasversion` test is skipped when that plugin is absent.
 - Document local interactive OAuth testing and the discovery aliases required by some MCP SDKs.
 - Refuse raw participant names and identifiers on writes and in URLs; fail closed on personal H5P keys.
