@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_iacours';
-$plugin->version   = 2026123001;
+$plugin->version   = 2026123002;
 $plugin->requires  = 2024100700; // Moodle 4.5.
 $plugin->supported = [405, 503]; // Moodle 4.5 to 5.3; tested releases are listed in README.
 $plugin->maturity  = MATURITY_ALPHA;

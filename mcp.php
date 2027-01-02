@@ -103,7 +103,7 @@ if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxbytes) {
     local_iacours_send(413);
 }
 $stream = fopen('php://input', 'rb');
-$raw = $stream === false ? false : fread($stream, $maxbytes + 1);
+$raw = $stream === false ? false : stream_get_contents($stream, $maxbytes + 1);
 if (is_resource($stream)) {
     fclose($stream);
 }
