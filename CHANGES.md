@@ -10,6 +10,7 @@
 - Preserve OAuth grants after invalid attempts, detect genuine credential replay with hashes, and require administrator-approved redirect URIs. The new `oauthredirects` setting must be filled for OAuth clients to work.
 - Add rate limits, request-body limits, bounded metadata downloads, safer logs and user-deletion cleanup.
 - Limit STACK code size and statement count, refuse unbounded control constructs, and do not let old questions whitelist forbidden Maxima functions.
+- Read the whole request body: requests larger than 8 KB were cut and refused.
 
 ## 0.5.0-oauth-prototype (not released)
 

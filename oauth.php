@@ -52,7 +52,7 @@ if (!oauth::is_open() || !empty($CFG->maintenance_enabled)) {
     } else {
         $maxbytes = min(52428800, max(1024, (int)get_config('local_iacours', 'maxrequestbytes') ?: 10485760));
         $stream = fopen('php://input', 'rb');
-        $raw = $stream === false ? false : fread($stream, $maxbytes + 1);
+        $raw = $stream === false ? false : stream_get_contents($stream, $maxbytes + 1);
         if (is_resource($stream)) {
             fclose($stream);
         }
